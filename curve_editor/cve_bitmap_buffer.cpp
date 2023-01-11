@@ -13,8 +13,31 @@
 
 
 //---------------------------------------------------------------------
-//		初期化
+//		コンストラクタ
 //---------------------------------------------------------------------
+cve::Bitmap_Buffer::Bitmap_Buffer() :
+	bitmap(NULL),
+	hwnd(NULL),
+	hdc_memory(NULL),
+	brush(nullptr),
+	rect({NULL})
+{}
+
+
+
+//---------------------------------------------------------------------
+//		デストラクタ
+//---------------------------------------------------------------------
+cve::Bitmap_Buffer::~Bitmap_Buffer()
+{
+	DeleteDC(hdc_memory);
+	DeleteObject(bitmap);
+
+	release(&brush);
+}
+
+
+
 void cve::Bitmap_Buffer::init(HWND hw)
 {
 	hwnd = hw;
@@ -24,21 +47,9 @@ void cve::Bitmap_Buffer::init(HWND hw)
 	SelectObject(hdc_memory, bitmap);
 	ReleaseDC(hw, hdc);
 
-	if (brush == nullptr)
+
+	if (g_render_target != nullptr && brush == nullptr)
 		g_render_target->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush);
-}
-
-
-
-//---------------------------------------------------------------------
-//		終了
-//---------------------------------------------------------------------
-void cve::Bitmap_Buffer::exit() const
-{
-	DeleteDC(hdc_memory);
-	DeleteObject(bitmap);
-
-	brush->Release();
 }
 
 
@@ -48,7 +59,7 @@ void cve::Bitmap_Buffer::exit() const
 //---------------------------------------------------------------------
 bool cve::Bitmap_Buffer::d2d_setup(COLORREF cr)
 {
-	if (g_render_target != nullptr && g_d2d1_factory != nullptr) {
+	if (g_render_target != nullptr && g_factory != nullptr) {
 		g_render_target->BindDC(hdc_memory, &rect);
 		g_render_target->BeginDraw();
 		g_render_target->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -151,8 +162,8 @@ void cve::Bitmap_Buffer::draw_grid()
 //		ラウンドエッジを描画
 //---------------------------------------------------------------------
 void cve::Bitmap_Buffer::draw_rounded_edge(int flag, float radius) {
-	ID2D1GeometrySink* sink;
-	ID2D1PathGeometry* edge;
+	ID2D1GeometrySink* sink = nullptr;
+	ID2D1PathGeometry* edge = nullptr;
 	D2D1_POINT_2F pt_1, pt_2, pt_3;
 
 	D2D1_POINT_2F pts_1[] = {
@@ -176,7 +187,7 @@ void cve::Bitmap_Buffer::draw_rounded_edge(int flag, float radius) {
 		D2D1::Point2F((float)rect.right - radius, (float)rect.bottom)
 	};
 
-	g_d2d1_factory->CreatePathGeometry(&edge);
+	g_factory->CreatePathGeometry(&edge);
 	edge->Open(&sink);
 
 	for (int i = 0; i < 4; i++) {
@@ -202,8 +213,12 @@ void cve::Bitmap_Buffer::draw_rounded_edge(int flag, float radius) {
 
 	sink->Close();
 	brush->SetColor(D2D1::ColorF(TO_BGR(g_theme[g_config.theme].bg)));
-	if (edge)
+
+	if (edge != nullptr)
 		g_render_target->FillGeometry(edge, brush, NULL);
+	
+	release(&edge);
+	release(&sink);
 }
 
 
@@ -215,7 +230,7 @@ void cve::Bitmap_Buffer::draw_panel_main(const RECT& rect_sepr)
 {
 	ID2D1StrokeStyle* style = nullptr;
 
-	g_d2d1_factory->CreateStrokeStyle(
+	g_factory->CreateStrokeStyle(
 		D2D1::StrokeStyleProperties(
 			D2D1_CAP_STYLE_ROUND,
 			D2D1_CAP_STYLE_ROUND,
@@ -260,10 +275,9 @@ void cve::Bitmap_Buffer::draw_panel_main(const RECT& rect_sepr)
 			brush, CVE_SEPARATOR_LINE_WIDTH, style
 		);
 
-		// brush->Release();
-
 		g_render_target->EndDraw();
 	}
+	release(&style);
 
 	//ビットマップをバッファから画面に転送
 	transfer();
@@ -323,7 +337,7 @@ void cve::Bitmap_Buffer::draw_panel_editor()
 	d2d_setup(TO_BGR(g_theme[g_config.theme].bg_graph));
 
 	//描画
-	if (g_render_target != nullptr && g_d2d1_factory != nullptr) {
+	if (g_render_target != nullptr && g_factory != nullptr) {
 		g_render_target->BeginDraw();
 
 		//グリッド
